@@ -77,6 +77,46 @@ function fromPlacement(placement: Placement): [PhysicalSide, Align] {
   return [side, align];
 }
 
+type Edges = { top: number; right: number; bottom: number; left: number };
+
+/**
+ * Last resort for a target that fills most of the screen (a sheet, a full dialog): when the content
+ * would leave the viewport and no side can hold it, clamp it inside, over the target. Anything
+ * smaller keeps the content next to its target (WCAG 2.4.11: it never covers what it points at).
+ */
+function stayOnScreen(padding: number | Partial<Edges>, gap: number): Middleware {
+  const pad: Edges =
+    typeof padding === 'number'
+      ? { top: padding, right: padding, bottom: padding, left: padding }
+      : { top: 0, right: 0, bottom: 0, left: 0, ...padding };
+  return {
+    name: 'stayOnScreen',
+    fn({ x, y, rects }) {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const ref = rects.reference;
+      const box = rects.floating;
+      const offscreen = x < 0 || y < 0 || x + box.width > width || y + box.height > height;
+      // Only a target that fills most of the screen (a sheet, a full dialog). A small target in a
+      // small viewport keeps the content next to it, even if part of it ends up off screen.
+      const fillsScreen = ref.width >= width / 2 && ref.height >= height / 2;
+      if (!offscreen || !fillsScreen) return {};
+      const fits =
+        ref.y - gap >= box.height ||
+        height - (ref.y + ref.height) - gap >= box.height ||
+        ref.x - gap >= box.width ||
+        width - (ref.x + ref.width) - gap >= box.width;
+      if (fits) return {};
+      const clamp = (value: number, min: number, max: number) =>
+        Math.min(Math.max(value, min), Math.max(min, max));
+      return {
+        x: clamp(x, pad.left, width - box.width - pad.right),
+        y: clamp(y, pad.top, height - box.height - pad.bottom),
+      };
+    },
+  };
+}
+
 /** Floating UI wiring shared by tour content and hotspots. */
 export function usePositioner(
   reference: VirtualElement | null,
@@ -119,9 +159,9 @@ export function usePositioner(
         ...(sticky === 'partial' ? { limiter: limitShift() } : {}),
       }),
     avoidCollisions && flip({ padding }),
-    // No side fits (a sheet or dialog that fills the screen): keep the content on screen, over the
-    // target, instead of pushing it out of view.
-    avoidCollisions && shift({ mainAxis: false, crossAxis: true, padding }),
+    // No side has room (a sheet or dialog that fills the screen): keep the content on screen, over
+    // the target, instead of pushing it out of view. When a side has room, it never covers it.
+    avoidCollisions && stayOnScreen(padding, sideOffset + arrowHeight),
     size({
       padding,
       apply: ({ availableWidth, availableHeight, rects }) => {
