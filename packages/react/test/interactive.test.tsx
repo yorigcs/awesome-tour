@@ -76,6 +76,34 @@ describe('interactive modal steps', () => {
     expect(screen.getByText('Actions')).not.toHaveAttribute('data-tour-target');
   });
 
+  it('leave Escape to what the target opened', async () => {
+    const tour = createTour({
+      id: `esc-${Math.random()}`,
+      steps: [
+        {
+          id: 'menu',
+          target: '#open-menu',
+          title: 'Open it',
+          interactive: true,
+          advanceOn: { signal: 'x' },
+        },
+      ],
+    });
+    render(
+      <Tour.Root tour={tour}>
+        <MenuButton />
+        <Card />
+      </Tour.Root>,
+    );
+    await act(() => tour.start());
+    await screen.findByRole('dialog', { name: 'Open it' });
+    await userEvent.click(screen.getByText('Actions'));
+    await screen.findByRole('menu', { name: 'Row actions' });
+    await userEvent.keyboard('{Escape}');
+    expect(tour.getState().status).toBe('active');
+    expect(screen.getByRole('dialog', { name: 'Open it' })).toHaveAttribute('data-awaiting-action');
+  });
+
   it('can stay on the target instead of following what it opens', async () => {
     const tour = createTour({
       id: `nofollow-${Math.random()}`,

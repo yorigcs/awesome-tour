@@ -93,3 +93,7 @@ predicate or signal), `Tour.Next` carries `data-awaiting-action`, so one card ca
 ```css
 [data-tour-next][data-awaiting-action] { display: none; }
 ```
+
+The content itself carries `data-awaiting-action` too, and `useTourStep().awaitingAction` gives
+the same answer to components, so a card can say whose turn it is ("Your turn: …"). While a layer
+the target opened is on screen, Escape belongs to it: it closes that layer, not the tour.

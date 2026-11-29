@@ -145,6 +145,8 @@ export function useTourStep<TStep extends ReactStepDefinition = ReactStepDefinit
     targets: state.targets,
     targetMissing: state.targetMissing,
     phase: state.phase,
+    /** The step waits for the user to act (`advanceOn` event, predicate or signal). */
+    awaitingAction: ctx.awaitingAction,
   };
 }
 

@@ -1172,6 +1172,8 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
       const onKey = (event: KeyboardEvent) => {
         if (event.defaultPrevented || isFromKeptElement(event) || !isKeyboardOwner()) return;
         if (event.key === 'Escape') {
+          // A dialog or menu the target opened owns Escape: it closes that layer, not the tour.
+          if (ctx.spawned.length > 0) return;
           handleEscape(event);
           if (!event.defaultPrevented && ctx.closeOnEscape) {
             event.preventDefault();
@@ -1195,7 +1197,16 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
       };
       document.addEventListener('keydown', onKey);
       return () => document.removeEventListener('keydown', onKey);
-    }, [open, tour, dir, ctx.closeOnEscape, ctx.keyMap, handleEscape, isKeyboardOwner]);
+    }, [
+      open,
+      tour,
+      dir,
+      ctx.closeOnEscape,
+      ctx.keyMap,
+      ctx.spawned,
+      handleEscape,
+      isKeyboardOwner,
+    ]);
 
     // Modal: make everything else inert (targets and registered layers stay interactive).
     const { layers, layersVersion, spawned } = ctx;
@@ -1330,6 +1341,7 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
             data-side={placedSide}
             data-align={centered ? 'center' : positioner.placedAlign}
             data-placement={sheet ? 'sheet' : centered ? 'center' : 'anchored'}
+            data-awaiting-action={ctx.awaitingAction ? '' : undefined}
             data-layout={sheet ? 'sheet' : 'popover'}
             data-preview={tour.preview ? '' : undefined}
             data-step={state.stepId ?? undefined}
