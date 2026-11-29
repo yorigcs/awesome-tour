@@ -49,6 +49,35 @@ export function getTargetsRect(targets: readonly TourTargetNode[]): RectLike | n
   return unionRects(targets.map(getRect));
 }
 
+/**
+ * Joins rects that overlap or touch into their bounding boxes, until none overlap. Cutouts drawn
+ * with the even-odd rule refill where two holes cross (a dialog over its full-screen backdrop).
+ */
+export function mergeRects(rects: readonly RectLike[]): RectLike[] {
+  const out = rects.filter((r) => r.width > 0 && r.height > 0).map((r) => ({ ...r }));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < out.length && !merged; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        const a = out[i]!;
+        const b = out[j]!;
+        const apart =
+          a.x + a.width < b.x ||
+          b.x + b.width < a.x ||
+          a.y + a.height < b.y ||
+          b.y + b.height < a.y;
+        if (apart) continue;
+        out[i] = unionRects([a, b])!;
+        out.splice(j, 1);
+        merged = true;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function rectsEqual(a: RectLike | null, b: RectLike | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;

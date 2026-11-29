@@ -40,6 +40,7 @@ export {
   isVirtualElement,
   KEEP_ATTRIBUTE,
   lockScroll,
+  mergeRects,
   observeRect,
   observeShadowRoot,
   prefersReducedMotion,

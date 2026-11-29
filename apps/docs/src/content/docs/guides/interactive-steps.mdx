@@ -80,6 +80,9 @@ Modal tours block the page. A step's target is clickable when the step is `inter
 An interactive modal step stays directional: the page around the target is dimmed and inert, and
 only the cutout takes clicks. What the target opens is part of the action, so a menu, popover or
 dialog it portals to `<body>` stays usable (not inert, and cut out of the overlay) until it closes.
+The tour follows it: the cutout and the content move to the dialog, menu or listbox (not its
+backdrop), and back to the target when it closes. `followLayers={false}` on `Tour.Root` keeps them
+on the target.
 Focus stays with the user (the card doesn't grab it, so that menu doesn't close on blur), and Tab
 can leave the card to reach the target.
 

@@ -201,9 +201,8 @@ export function useTourAnchor<T extends Element = HTMLElement>(
  * effects that treat targets separately. Pass `false` to skip observing.
  */
 export function useTargetRects(enabled = true): RectLike[] {
-  const { state } = useTourContext('useTargetRects');
+  const { shownTargets: targets } = useTourContext('useTargetRects');
   const [rects, setRects] = React.useState<RectLike[]>([]);
-  const targets = state.targets;
   useIsomorphicLayoutEffect(() => {
     if (!enabled || targets.length === 0) {
       setRects([]);
@@ -270,9 +269,8 @@ export function useLayerRects(elements: readonly HTMLElement[]): RectLike[] {
 }
 
 export function useTargetRect(): RectLike | null {
-  const { state } = useTourContext('useTargetRect');
+  const { shownTargets: targets } = useTourContext('useTargetRect');
   const [rect, setRect] = React.useState<RectLike | null>(null);
-  const targets = state.targets;
   useIsomorphicLayoutEffect(() => {
     if (targets.length === 0) {
       setRect(null);

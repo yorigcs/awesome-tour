@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -49,6 +49,7 @@ describe('interactive modal steps', () => {
           id: 'menu',
           target: '#open-menu',
           title: 'Open the menu',
+          interactive: true,
           advanceOn: { signal: 'renamed' },
         },
       ],
@@ -68,7 +69,38 @@ describe('interactive modal steps', () => {
     const menu = await screen.findByRole('menu', { name: 'Row actions' });
     const layer = menu.closest('body > *')!;
     expect(layer).not.toHaveAttribute('inert');
-    expect(screen.getByText('Outside')).toHaveAttribute('inert');
+    // Inert itself or inside an inert container: either way out of reach.
+    expect(screen.getByText('Outside').closest('[inert]')).not.toBeNull();
+    // The tour follows the menu: it is now what the content points at.
+    await waitFor(() => expect(menu).toHaveAttribute('data-tour-target'));
+    expect(screen.getByText('Actions')).not.toHaveAttribute('data-tour-target');
+  });
+
+  it('can stay on the target instead of following what it opens', async () => {
+    const tour = createTour({
+      id: `nofollow-${Math.random()}`,
+      steps: [
+        {
+          id: 'menu',
+          target: '#open-menu',
+          title: 'Open it',
+          interactive: true,
+          advanceOn: { signal: 'x' },
+        },
+      ],
+    });
+    render(
+      <Tour.Root tour={tour} followLayers={false}>
+        <MenuButton />
+        <Card />
+      </Tour.Root>,
+    );
+    await act(() => tour.start());
+    await screen.findByRole('dialog', { name: 'Open it' });
+    await userEvent.click(screen.getByText('Actions'));
+    const menu = await screen.findByRole('menu', { name: 'Row actions' });
+    expect(menu).not.toHaveAttribute('data-tour-target');
+    expect(screen.getByText('Actions')).toHaveAttribute('data-tour-target');
   });
 
   it('leave focus with the user and let Tab reach the target', async () => {

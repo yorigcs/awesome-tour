@@ -6,6 +6,7 @@ import {
   isElement,
   isFromKeptElement,
   lockScroll,
+  mergeRects,
   prefersReducedMotion,
   type RectLike,
   type StartOptions,
@@ -92,6 +93,11 @@ export interface TourRootProps<TData = any> {
   modal?: boolean;
   /** Let users interact with highlighted targets on every step. */
   targetInteraction?: boolean;
+  /**
+   * On an interactive modal step, follow what the target opens (a dialog, menu or listbox): the
+   * cutout, spotlight and content move to it, and back to the target when it closes. Default: true.
+   */
+  followLayers?: boolean;
   /**
    * Reading direction for placement and arrow keys. Default: the document's (`<html dir>`, or the
    * computed `direction`), read each time the tour opens.
@@ -183,6 +189,36 @@ function useSpawnedLayers(active: boolean, stepKey: unknown): HTMLElement[] {
   return spawned;
 }
 
+const SURFACES =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
+
+/**
+ * The part of each opened layer the user works in: the dialog, not its full-screen backdrop; the
+ * menu, not its portal wrapper. Portals often mount their content a frame later, so it looks again
+ * for a few frames.
+ */
+function useLayerSurfaces(layers: readonly HTMLElement[]): HTMLElement[] {
+  const [surfaces, setSurfaces] = React.useState<HTMLElement[]>([]);
+  React.useEffect(() => {
+    let frame = 0;
+    let tries = 0;
+    const find = () => {
+      const next = layers
+        .map((layer) =>
+          layer.matches(SURFACES) ? layer : layer.querySelector<HTMLElement>(SURFACES),
+        )
+        .filter((el): el is HTMLElement => el !== null);
+      setSurfaces((prev) =>
+        prev.length === next.length && prev.every((el, i) => el === next[i]) ? prev : next,
+      );
+      if (next.length < layers.length && tries++ < 20) frame = requestAnimationFrame(find);
+    };
+    find();
+    return () => cancelAnimationFrame(frame);
+  }, [layers]);
+  return surfaces;
+}
+
 const destroyTimers = new WeakMap<object, ReturnType<typeof setTimeout>>();
 
 function TourRoot<TData = any>(props: TourRootProps<TData>) {
@@ -201,6 +237,7 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
     onStepChange,
     modal: modalProp,
     targetInteraction,
+    followLayers = true,
     dir: dirProp,
     keyboardNavigation = true,
     lockScroll: lockScrollProp = false,
@@ -303,6 +340,14 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
   const interactive = step?.interactive ?? targetInteraction ?? hasEventAdvance(step);
   const awaitingAction = waitsForAction(step);
   const spawned = useSpawnedLayers(open && modal && interactive, state.stepId);
+  const surfaces = useLayerSurfaces(spawned);
+  // The first thing the target opened leads; what opens from it (a select in the dialog) only
+  // gets a cutout, so the content doesn't jump around.
+  const followed = followLayers ? (surfaces[0] ?? null) : null;
+  const shownTargets = React.useMemo<readonly TourTargetNode[]>(
+    () => (followed ? [followed] : state.targets),
+    [followed, state.targets],
+  );
 
   /* Controlled open / step --------------------------------------------------------------------*/
   const startTour = React.useCallback(
@@ -436,6 +481,8 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
     layers,
     layersVersion,
     spawned,
+    surfaces,
+    shownTargets,
     awaitingAction,
   };
 
@@ -645,7 +692,7 @@ export function findModalHost(targets: readonly TourTargetNode[]): Element | nul
 export function Portal({ container, strategy = 'auto', children }: PortalProps) {
   const mounted = useIsMounted();
   const tourCtx = React.useContext(TourContext);
-  const targets = tourCtx?.state.targets;
+  const targets = tourCtx?.shownTargets;
   const host = React.useMemo(
     () => (strategy === 'auto' && !container && targets ? findModalHost(targets) : null),
     [strategy, container, targets],
@@ -787,7 +834,9 @@ const TourOverlayImpl = React.forwardRef<HTMLDivElement, Omit<TourOverlayProps, 
     const ctx = useTourContext('<Tour.Overlay>');
     const rect = useTargetRect();
     const rects = useTargetRects(cutoutMode === 'each');
-    const spawnedRects = useLayerRects(ctx.spawned);
+    // Following an opened dialog: cut out its surfaces (the backdrop stays dimmed). Otherwise every
+    // opened layer is cut out whole.
+    const spawnedRects = useLayerRects(ctx.surfaces.length ? ctx.surfaces : ctx.spawned);
     const layerRef = useTourLayer();
     const composedRef = useComposedRefs(ref, layerRef as React.Ref<HTMLDivElement>);
     const cutout = rect ? inflateRect(rect, padding) : null;
@@ -797,8 +846,9 @@ const TourOverlayImpl = React.forwardRef<HTMLDivElement, Omit<TourOverlayProps, 
         : cutout
           ? [cutout]
           : [];
-    // What the target opened stays visible and usable through its own cutout.
-    const holes = [...targetHoles, ...spawnedRects];
+    // What the target opened stays visible and usable through its own cutout. Crossing holes are
+    // joined: the even-odd fill would dim (and block) where they overlap.
+    const holes = spawnedRects.length ? mergeRects([...targetHoles, ...spawnedRects]) : targetHoles;
     const handleClick = composeEventHandlers(onClick, () => {
       if (ctx.closeOnOverlayClick) ctx.tour.close();
     });
@@ -871,9 +921,9 @@ const TourSpotlight = React.forwardRef<HTMLDivElement, TourSpotlightProps>(funct
   { forceMount, ...props },
   ref,
 ) {
-  const { open, state } = useTourContext('<Tour.Spotlight>');
+  const { open, shownTargets } = useTourContext('<Tour.Spotlight>');
   return (
-    <Presence present={forceMount || (open && state.targets.length > 0)}>
+    <Presence present={forceMount || (open && shownTargets.length > 0)}>
       <TourSpotlightImpl {...props} ref={ref} />
     </Presence>
   );
@@ -1077,7 +1127,7 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
     } = props;
     const ctx = useTourContext('<Tour.Content>');
     const { tour, state, step, open, modal, dir } = ctx;
-    const targets = state.targets;
+    const targets = ctx.shownTargets;
     const centered = targets.length === 0;
 
     const reference = React.useMemo(() => createVirtualTarget(targets), [targets]);

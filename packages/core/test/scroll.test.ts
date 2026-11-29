@@ -105,3 +105,34 @@ describe('advancing while the target scrolls into view', () => {
     await vi.waitFor(() => expect(tour.getState().stepId).toBe('next'));
   });
 });
+
+describe('mergeRects', () => {
+  const r = (x: number, y: number, width: number, height: number) => ({
+    x,
+    y,
+    width,
+    height,
+    top: y,
+    left: x,
+    right: x + width,
+    bottom: y + height,
+  });
+
+  it('joins a dialog into the full-screen backdrop it sits on', async () => {
+    const { mergeRects } = await import('../src');
+    const merged = mergeRects([r(0, 0, 1440, 900), r(400, 300, 600, 300)]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ x: 0, y: 0, width: 1440, height: 900 });
+  });
+
+  it('keeps holes that are apart, and drops empty ones', async () => {
+    const { mergeRects } = await import('../src');
+    expect(mergeRects([r(0, 0, 10, 10), r(50, 50, 10, 10), r(5, 5, 0, 0)])).toHaveLength(2);
+  });
+
+  it('chains overlaps into one box', async () => {
+    const { mergeRects } = await import('../src');
+    const merged = mergeRects([r(0, 0, 10, 10), r(30, 0, 10, 10), r(8, 0, 25, 10)]);
+    expect(merged).toEqual([expect.objectContaining({ x: 0, width: 40 })]);
+  });
+});

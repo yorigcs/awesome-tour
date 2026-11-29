@@ -15,6 +15,7 @@ import {
   type Tour,
   type TourManager,
   type TourState,
+  type TourTargetNode,
 } from '@awesome-tour/core';
 import * as React from 'react';
 import { LocaleScope, MessagesScope, type TourMessagesInput } from './messages';
@@ -279,6 +280,13 @@ export interface TourContextValue {
    * kept interactive and cut out of the overlay until it closes.
    */
   spawned: readonly HTMLElement[];
+  /** The part of each opened layer the user works in (the dialog, not its backdrop). */
+  surfaces: readonly HTMLElement[];
+  /**
+   * What the tour points at right now: the step's targets, or what an interactive step's target
+   * opened while it is open (`followLayers`).
+   */
+  shownTargets: readonly TourTargetNode[];
   /** The step waits for the user to act (an `advanceOn` event, predicate or signal). */
   awaitingAction: boolean;
 }
