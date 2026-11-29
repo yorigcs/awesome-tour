@@ -138,3 +138,20 @@ export function waitForTarget(
     }
   });
 }
+
+/**
+ * The nodes a step works with. `all`: every match. `first`: the first match that is laid out
+ * (has a size), so a selector shared by many elements means one of them; falls back to the first.
+ */
+export function pickTargets(
+  nodes: TourTargetNode[],
+  match: 'all' | 'first' = 'all',
+): TourTargetNode[] {
+  if (match === 'all' || nodes.length <= 1) return nodes;
+  const shown = nodes.find((node) => {
+    if (!isElement(node)) return true;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 || rect.height > 0;
+  });
+  return [shown ?? nodes[0]!];
+}

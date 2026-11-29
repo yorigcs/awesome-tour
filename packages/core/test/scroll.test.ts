@@ -1,21 +1,38 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { scrollTargetsIntoView } from '../src';
+import { getVisibleArea, scrollTargetsIntoView } from '../src';
 
-function target(top: number) {
-  const el = document.createElement('div');
-  document.body.append(el);
-  el.getBoundingClientRect = () =>
+function box(top: number, height = 40, left = 20, width = 100) {
+  return () =>
     ({
-      x: 20,
+      x: left,
       y: top,
       top,
-      left: 20,
-      width: 100,
-      height: 40,
-      right: 120,
-      bottom: top + 40,
+      left,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
     }) as DOMRect;
+}
+
+function target(top: number, height = 40, parent: Element = document.body) {
+  const el = document.createElement('div');
+  parent.append(el);
+  el.getBoundingClientRect = box(top, height);
   el.scrollIntoView = vi.fn();
+  return el;
+}
+
+/** A panel that scrolls its content below a 64px fixed header, as in most app shells. */
+function panel() {
+  const el = document.createElement('main');
+  el.style.overflowY = 'auto';
+  document.body.append(el);
+  el.getBoundingClientRect = box(64, window.innerHeight - 64, 0, window.innerWidth);
+  Object.defineProperty(el, 'clientHeight', { value: window.innerHeight - 64 });
+  Object.defineProperty(el, 'clientWidth', { value: window.innerWidth });
+  Object.defineProperty(el, 'scrollHeight', { value: 4000 });
+  el.scrollBy = vi.fn() as unknown as typeof el.scrollBy;
   return el;
 }
 
@@ -36,5 +53,33 @@ describe('scrollTargetsIntoView', () => {
     const el = target(40);
     await scrollTargetsIntoView([el], {}, 0);
     expect(el.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('sees a scrolling panel under a fixed header as the visible area', () => {
+    const main = panel();
+    const el = target(100, 40, main);
+    expect(getVisibleArea(el).y).toBe(64);
+    expect(getVisibleArea(el).height).toBe(window.innerHeight - 64);
+  });
+
+  it('scrolls a target that is cut by the top of its scrolling panel', async () => {
+    const main = panel();
+    const el = target(40, 40, main);
+    await scrollTargetsIntoView([el], {}, 0);
+    expect(el.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
+    // Still under the header after scrollIntoView: the panel is nudged, not the window.
+    expect(main.scrollBy).toHaveBeenCalledWith({ top: -32, behavior: 'auto' });
+  });
+
+  it('aligns a target taller than the visible area by its top', async () => {
+    const el = target(-200, window.innerHeight + 400);
+    await scrollTargetsIntoView([el], {}, 0);
+    expect(el.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+  });
+
+  it('keeps an explicit block option', async () => {
+    const el = target(-200, 40);
+    await scrollTargetsIntoView([el], { block: 'end' }, 0);
+    expect(el.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'end' }));
   });
 });

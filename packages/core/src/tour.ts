@@ -10,7 +10,7 @@ import {
 import { createEmitter } from './emitter';
 import { matchRoute } from './router';
 import { createStore } from './store';
-import { resolveTarget, waitForTarget } from './targets';
+import { pickTargets, resolveTarget, waitForTarget } from './targets';
 import type {
   AdvanceOn,
   CheckedStep,
@@ -396,14 +396,17 @@ export function createTour<
         let targetMissing = false;
         if (step.target != null) {
           const policy = step.onTargetMissing ?? options.onTargetMissing ?? 'center';
-          targets = resolveTarget(step.target, anchors);
+          targets = stepTargets(step, resolveTarget(step.target, anchors));
           if (targets.length === 0) {
             store.setState({ phase: 'resolving' });
             const timeout =
               policy === 'wait'
                 ? MAX_TIMEOUT
                 : (step.targetTimeout ?? options.targetTimeout ?? DEFAULT_TIMEOUT);
-            targets = await waitForTarget(step.target, { anchors, timeout, signal });
+            targets = stepTargets(
+              step,
+              await waitForTarget(step.target, { anchors, timeout, signal }),
+            );
             if (signal.aborted) return false;
           }
           if (targets.length === 0) {
@@ -519,7 +522,7 @@ export function createTour<
       const { targets } = getState();
       if (targets.length === 0 || targets.every(isTargetConnected)) return;
       // Re-rendered elsewhere? Pick up the new nodes silently.
-      const again = resolveTarget(step.target, anchors);
+      const again = stepTargets(step, resolveTarget(step.target, anchors));
       if (again.length > 0) {
         store.setState({ targets: again, targetMissing: false });
         emitter.emit('targetLost', { stepId: step.id, recovered: true });
@@ -535,11 +538,14 @@ export function createTour<
         recovering = true;
         store.setState({ phase: 'resolving' });
         try {
-          const found = await waitForTarget(step.target!, {
-            anchors,
-            timeout: step.targetTimeout ?? options.targetTimeout ?? DEFAULT_TIMEOUT,
-            signal,
-          });
+          const found = stepTargets(
+            step,
+            await waitForTarget(step.target!, {
+              anchors,
+              timeout: step.targetTimeout ?? options.targetTimeout ?? DEFAULT_TIMEOUT,
+              signal,
+            }),
+          );
           if (signal.aborted || getState().stepId !== step.id) return;
           if (found.length > 0) {
             store.setState({ targets: found, targetMissing: false, phase: 'ready' });
@@ -563,6 +569,11 @@ export function createTour<
     signal.addEventListener('abort', () => {
       for (const off of offs) off();
     });
+  }
+
+  /** The step's target nodes, narrowed by `targetMatch`. */
+  function stepTargets(step: TStep, nodes: TourTargetNode[]): TourTargetNode[] {
+    return pickTargets(nodes, step.targetMatch ?? options.targetMatch ?? 'all');
   }
 
   function setupAdvance(step: TStep) {
@@ -592,8 +603,13 @@ export function createTour<
       };
 
       if (rule.event && typeof document !== 'undefined') {
+        // Resolved at event time: a target re-rendered since the step started still counts.
         const nodesOf = () =>
-          rule.target ? resolveTarget(rule.target, anchors) : getState().targets;
+          rule.target
+            ? resolveTarget(rule.target, anchors)
+            : step.target != null
+              ? [...getState().targets, ...stepTargets(step, resolveTarget(step.target, anchors))]
+              : getState().targets;
         const listener = (event: Event) => {
           const path = event.composedPath();
           const hit = nodesOf().some((node) => {
@@ -862,7 +878,7 @@ export function createTour<
     const state = getState();
     const step = getStep(state.stepId);
     if (state.status !== 'active' || !step || step.target == null) return;
-    const targets = resolveTarget(step.target, anchors);
+    const targets = stepTargets(step, resolveTarget(step.target, anchors));
     if (targets.length > 0) {
       store.setState({ targets, targetMissing: false, phase: 'ready' });
     } else if (state.phase !== 'transitioning') {

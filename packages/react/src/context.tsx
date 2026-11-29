@@ -274,6 +274,13 @@ export interface TourContextValue {
   registerLayer(element: HTMLElement): () => void;
   layers: ReadonlySet<HTMLElement>;
   layersVersion: number;
+  /**
+   * What an interactive modal step's target opened on the page (a dialog, a menu, a popover):
+   * kept interactive and cut out of the overlay until it closes.
+   */
+  spawned: readonly HTMLElement[];
+  /** The step waits for the user to act (an `advanceOn` event, predicate or signal). */
+  awaitingAction: boolean;
 }
 
 export const TourContext = React.createContext<TourContextValue | null>(null);

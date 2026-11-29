@@ -101,6 +101,12 @@ export interface StepDefinition<TData = any, TId extends string = string> {
   id: TId;
   /** What to highlight. Omit (or `null`) for a centered step with no target. */
   target?: TargetInput | null;
+  /**
+   * Which matches of the target the step uses. `all`: every match, highlighted together. `first`:
+   * the first one on screen, so `tbody tr:first-child button` means one button, not every button
+   * in the row. Default: tour-level `targetMatch` (`all`).
+   */
+  targetMatch?: 'all' | 'first';
   /** Skip this step when it returns false. */
   when?: (ctx: StepContext<TData, TId>) => MaybePromise<boolean>;
   /** Branching: explicit next step id, or a function returning one. `null` completes the tour. */
@@ -323,6 +329,8 @@ export interface TourOptions<TStep extends StepDefinition<TData, string>, TData 
   anchors?: AnchorRegistry;
   /** Default target wait timeout for all steps (ms). Default: 3000. */
   targetTimeout?: number;
+  /** Default `targetMatch` for all steps. Default: `'all'`. */
+  targetMatch?: 'all' | 'first';
   /** Default policy for missing targets. Default: 'center'. */
   onTargetMissing?: TargetMissingPolicy;
   /** Default policy when a shown step's target is removed. Default: 'reresolve'. */

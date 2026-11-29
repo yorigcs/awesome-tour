@@ -30,6 +30,7 @@ export {
   getObserverStats,
   getRect,
   getTargetsRect,
+  getVisibleArea,
   inertOthers,
   inflateRect,
   isBrowser,
@@ -106,6 +107,6 @@ export { emptyImpression, evaluateRules, type ImpressionRecord } from './rules';
 export type { Store } from './store';
 export { createStore } from './store';
 export type { WaitForTargetOptions } from './targets';
-export { deepQuerySelectorAll, resolveTarget, waitForTarget } from './targets';
+export { deepQuerySelectorAll, pickTargets, resolveTarget, waitForTarget } from './targets';
 export { createTour } from './tour';
 export type * from './types';

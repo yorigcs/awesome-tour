@@ -116,12 +116,16 @@ For spring physics and a spotlight that morphs between targets, see [Animation](
 
 ## Stacking
 
-Give the overlay and content a `z-index` above your app's chrome:
+The overlay, spotlight and content sit at `var(--tour-z-index, 2147483000)` (the content one
+above), so they are above app chrome, sheets and dialogs by default. Lower it if a widget must stay
+on top:
 
 ```css
-[data-tour-overlay] { z-index: 1000; }
-[data-tour-content-wrapper] { z-index: 1001; } /* the positioned wrapper around Tour.Content */
+:root { --tour-z-index: 1000; }
 ```
+
+The content wrapper also sets `pointer-events: auto`: modal dialogs that disable pointer events on
+`<body>` (Radix, vaul) don't make the card unclickable.
 
 Or skip the z-index war entirely: `<Tour.Portal strategy="top-layer">` renders the tour in the
 browser's top layer, above everything — including modal `<dialog>`s.

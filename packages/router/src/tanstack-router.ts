@@ -17,3 +17,28 @@ export function useTanStackRouterAdapter(
     ...options,
   });
 }
+
+/** What `createTanStackRouterAdapter` needs from a TanStack router instance. */
+export interface TanStackRouterLike {
+  state: { location: { pathname: string } };
+  navigate(options: { to: string }): unknown;
+  subscribe(event: 'onResolved', listener: () => void): () => void;
+}
+
+/**
+ * Router adapter from the router instance itself, for tours created outside React (a module that
+ * calls `createTour`, a store). Inside components, `useTanStackRouterAdapter` does the same.
+ */
+export function createTanStackRouterAdapter(
+  router: TanStackRouterLike,
+  options: Pick<RouterAdapter, 'match'> = {},
+): RouterAdapter {
+  return {
+    ...(options.match ? { match: options.match } : {}),
+    getPath: () => router.state.location.pathname,
+    navigate: async (path) => {
+      await router.navigate({ to: path });
+    },
+    subscribe: (listener) => router.subscribe('onResolved', listener),
+  };
+}

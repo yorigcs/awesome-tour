@@ -131,6 +131,9 @@
         "onTargetMissing": {
           "$ref": "#/$defs/missing"
         },
+        "targetMatch": {
+          "enum": ["all", "first"]
+        },
         "targetTimeout": {
           "type": "number",
           "minimum": 0
@@ -313,6 +316,9 @@
     },
     "onTargetMissing": {
       "$ref": "#/$defs/missing"
+    },
+    "targetMatch": {
+      "enum": ["all", "first"]
     },
     "data": {
       "type": "object"
