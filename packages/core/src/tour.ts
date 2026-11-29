@@ -462,6 +462,9 @@ export function createTour<
         // The new step is current: further next()/prev() calls act on it, even while it scrolls
         // into view (smooth scrolling can take a while; a click on "Next" must not be dropped).
         navigating = false;
+        // Same for the user's action: the content is already on screen, so a click on the target
+        // during the scroll has to count.
+        setupAdvance(step);
 
         const scroll = step.scroll ?? options.scroll ?? true;
         if (scroll && targets.length > 0) {
@@ -470,8 +473,7 @@ export function createTour<
           if (signal.aborted) return true;
         }
 
-        store.setState({ phase: 'ready' });
-        setupAdvance(step);
+        if (getState().stepId === step.id) store.setState({ phase: 'ready' });
         return true;
       }
     } catch (error) {

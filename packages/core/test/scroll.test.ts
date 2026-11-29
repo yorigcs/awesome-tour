@@ -83,3 +83,25 @@ describe('scrollTargetsIntoView', () => {
     expect(el.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'end' }));
   });
 });
+
+describe('advancing while the target scrolls into view', () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it('counts a click on the target before the scroll has settled', async () => {
+    const { createTour } = await import('../src');
+    const el = document.createElement('button');
+    el.id = 'far';
+    document.body.append(el);
+    el.getBoundingClientRect = box(window.innerHeight + 400);
+    el.scrollIntoView = vi.fn();
+    const tour = createTour({
+      id: `scrolling-${Math.random()}`,
+      steps: [{ id: 'far', target: '#far', advanceOn: { event: 'click' } }, { id: 'next' }],
+    });
+    tour.on('stepChange', ({ to }) => {
+      if (to === 'far') queueMicrotask(() => el.click());
+    });
+    await tour.start();
+    await vi.waitFor(() => expect(tour.getState().stepId).toBe('next'));
+  });
+});
