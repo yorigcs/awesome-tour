@@ -95,6 +95,11 @@ export interface AdvanceOn<TData = any, TId extends string = string> {
   delay?: number;
   /** Step to go to instead of the regular next step. */
   to?: TId;
+  /**
+   * The action is a shortcut, not a requirement: the step still advances on it, but doesn't count
+   * as waiting for the user (`Tour.Next` gets no `data-awaiting-action`).
+   */
+  optional?: boolean;
 }
 
 export interface StepDefinition<TData = any, TId extends string = string> {

@@ -43,6 +43,7 @@ export interface AdvanceJSON {
   /** Name of an action returning a boolean. */
   when?: string;
   to?: string;
+  optional?: boolean;
 }
 
 /** Text, or text per locale tag: `{ "en": "Mixer", "pt-BR": "Mixer" }`. */
@@ -322,6 +323,7 @@ export function fromJSON(json: TourJSON, options: FromJSONOptions = {}): TourOpt
           ...(r.signal ? { signal: r.signal } : {}),
           ...(r.delay !== undefined ? { delay: r.delay } : {}),
           ...(r.to ? { to: r.to } : {}),
+          ...(r.optional ? { optional: true } : {}),
           ...(r.when ? { when: act(r.when) } : {}),
         }),
       );

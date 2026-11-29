@@ -112,6 +112,30 @@ describe('interactive modal steps', () => {
     expect(screen.getByText('Next')).toHaveAttribute('data-awaiting-action');
   });
 
+  it('do not wait on an optional action', async () => {
+    const tour = createTour({
+      id: `optional-${Math.random()}`,
+      steps: [
+        {
+          id: 'try',
+          target: '#open-menu',
+          title: 'Try it',
+          interactive: true,
+          advanceOn: { event: 'click', optional: true },
+        },
+      ],
+    });
+    render(
+      <Tour.Root tour={tour}>
+        <MenuButton />
+        <Card />
+      </Tour.Root>,
+    );
+    await act(() => tour.start());
+    await screen.findByRole('dialog', { name: 'Try it' });
+    expect(screen.getByText('Next')).not.toHaveAttribute('data-awaiting-action');
+  });
+
   it('stay clickable above a modal dialog that disabled pointer events on <body>', async () => {
     const tour = createTour({ id: `pe-${Math.random()}`, steps: [{ id: 'a', title: 'A' }] });
     render(

@@ -139,7 +139,7 @@ function hasEventAdvance(step: ReactStepDefinition | undefined) {
 function waitsForAction(step: ReactStepDefinition | undefined) {
   if (!step?.advanceOn) return false;
   const rules = Array.isArray(step.advanceOn) ? step.advanceOn : [step.advanceOn];
-  return rules.some((r) => !!(r.event || r.when || r.signal));
+  return rules.some((r) => !r.optional && !!(r.event || r.when || r.signal));
 }
 
 const NOT_A_LAYER = ['SCRIPT', 'STYLE', 'TEMPLATE', 'LINK', 'META', 'NOSCRIPT'];

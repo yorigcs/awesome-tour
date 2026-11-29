@@ -55,6 +55,9 @@
           "type": "number",
           "minimum": 0
         },
+        "optional": {
+          "type": "boolean"
+        },
         "when": {
           "$ref": "#/$defs/action"
         },

@@ -55,6 +55,7 @@ function SaveButton() {
 | `when`      | `(ctx) => boolean`        | Advance when it becomes true.                                     |
 | `signal`    | `string`                  | Advance when the app calls `tour.signal(name)`.                   |
 | `to`        | step id                   | Go to this step instead of the regular next one.                  |
+| `optional`  | `boolean`                 | A shortcut, not a requirement: advances on it, but `Tour.Next` isn't marked as waiting. |
 
 Pass an array to accept several triggers — e.g. a click on either of two buttons, each with its own
 `to`:
