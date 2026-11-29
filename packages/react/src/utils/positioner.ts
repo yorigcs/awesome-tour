@@ -119,6 +119,9 @@ export function usePositioner(
         ...(sticky === 'partial' ? { limiter: limitShift() } : {}),
       }),
     avoidCollisions && flip({ padding }),
+    // No side fits (a sheet or dialog that fills the screen): keep the content on screen, over the
+    // target, instead of pushing it out of view.
+    avoidCollisions && shift({ mainAxis: false, crossAxis: true, padding }),
     size({
       padding,
       apply: ({ availableWidth, availableHeight, rects }) => {
