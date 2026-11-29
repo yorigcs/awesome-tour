@@ -33,6 +33,20 @@ for a centered step.
 | `{ getBoundingClientRect }`                | A [virtual element](#virtual-elements): canvas regions, 3D objects, text…     |
 | `['#a', '#b']`                             | Several targets: the highlight covers the union of their rects.               |
 
+### One element, not every match
+
+A selector can match more than you mean: `tbody tr:first-child button` is every button in that row,
+and the step highlights them together. `targetMatch: 'first'` (per step, or tour-wide) keeps only
+the first match on screen:
+
+```ts
+createTour({
+  id: 'contracts',
+  targetMatch: 'first',
+  steps: [{ id: 'open', target: 'tbody tr:first-child button', title: 'Open a contract' }],
+});
+```
+
 ## Anchors
 
 Selectors couple tours to markup. Anchors invert that: components register themselves under a name,
@@ -120,6 +134,9 @@ in production (the [analytics plugin](../analytics/) reports it as `target_missi
 ## Scrolling
 
 Targets are scrolled into view before the step is shown, including inside nested scroll containers.
+A target counts as visible only inside every ancestor that clips it, so in an app shell that
+scrolls a panel under a fixed header, a target half under the header is scrolled clear of it. A
+target taller than the visible area is aligned by its top.
 Disable or customize per step or tour-wide with `scroll: false` or `scroll: ScrollIntoViewOptions`.
 
 Layout changes are tracked automatically (resize, scroll, DOM mutations). If you move a target in a

@@ -23,13 +23,13 @@
   {
     "name": "@awesome-tour/react",
     "path": "packages/react/dist/index.js",
-    "limit": "20 kB",
+    "limit": "21 kB",
     "ignore": ["react", "react-dom", "@awesome-tour/core"]
   },
   {
     "name": "@awesome-tour/react + surfaces",
     "path": ["packages/react/dist/index.js", "packages/react/dist/surfaces.js"],
-    "limit": "25 kB",
+    "limit": "26 kB",
     "ignore": ["react", "react-dom", "@awesome-tour/core"]
   },
   {

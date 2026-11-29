@@ -43,6 +43,7 @@ export interface AdvanceJSON {
   /** Name of an action returning a boolean. */
   when?: string;
   to?: string;
+  optional?: boolean;
 }
 
 /** Text, or text per locale tag: `{ "en": "Mixer", "pt-BR": "Mixer" }`. */
@@ -53,6 +54,7 @@ export interface StepJSON {
   title?: TextJSON;
   description?: TextJSON;
   target?: TargetJSON | null;
+  targetMatch?: 'all' | 'first';
   route?: string;
   side?: 'top' | 'right' | 'bottom' | 'left' | 'start' | 'end';
   align?: 'start' | 'center' | 'end';
@@ -86,6 +88,7 @@ export interface TourJSON {
   modal?: boolean;
   layer?: 'blocking' | 'ambient';
   targetTimeout?: number;
+  targetMatch?: 'all' | 'first';
   enterTimeout?: number;
   onTargetMissing?: TargetMissingPolicy;
   onTargetLost?: TargetLostPolicy;
@@ -216,6 +219,7 @@ export function validateTourJSON(json: unknown, actions: Record<string, unknown>
     oneOf(`${at}.align`, step.align, ['start', 'center', 'end']);
     oneOf(`${at}.onTargetMissing`, step.onTargetMissing, ['wait', 'skip', 'center', 'error']);
     oneOf(`${at}.onTargetLost`, step.onTargetLost, ['reresolve', 'center', 'close']);
+    oneOf(`${at}.targetMatch`, step.targetMatch, ['all', 'first']);
     checkTarget(`${at}.target`, step.target);
     if (isObj(step.next)) needAction(`${at}.next.action`, step.next.action);
     const rules = step.advanceOn === undefined ? [] : [step.advanceOn].flat();
@@ -235,6 +239,7 @@ export function validateTourJSON(json: unknown, actions: Record<string, unknown>
   oneOf('tour.layer', json.layer, ['blocking', 'ambient']);
   oneOf('tour.onTargetMissing', json.onTargetMissing, ['wait', 'skip', 'center', 'error']);
   oneOf('tour.onTargetLost', json.onTargetLost, ['reresolve', 'center', 'close']);
+  oneOf('tour.targetMatch', json.targetMatch, ['all', 'first']);
   if (isObj(json.rules)) {
     needAction('rules.audience', json.rules.audience);
     if (isObj(json.rules.frequency)) {
@@ -289,6 +294,7 @@ export function fromJSON(json: TourJSON, options: FromJSONOptions = {}): TourOpt
       ...(s.title !== undefined ? { title: s.title } : {}),
       ...(s.description !== undefined ? { description: s.description } : {}),
       ...(s.target !== undefined ? { target: target(s.target) } : {}),
+      ...(s.targetMatch ? { targetMatch: s.targetMatch } : {}),
       ...(s.route !== undefined ? { route: s.route } : {}),
       ...(s.side ? { side: s.side } : {}),
       ...(s.align ? { align: s.align } : {}),
@@ -317,6 +323,7 @@ export function fromJSON(json: TourJSON, options: FromJSONOptions = {}): TourOpt
           ...(r.signal ? { signal: r.signal } : {}),
           ...(r.delay !== undefined ? { delay: r.delay } : {}),
           ...(r.to ? { to: r.to } : {}),
+          ...(r.optional ? { optional: true } : {}),
           ...(r.when ? { when: act(r.when) } : {}),
         }),
       );
@@ -387,6 +394,7 @@ export function fromJSON(json: TourJSON, options: FromJSONOptions = {}): TourOpt
     ...(json.modal !== undefined ? { modal: json.modal } : {}),
     ...(json.layer ? { layer: json.layer } : {}),
     ...(json.targetTimeout !== undefined ? { targetTimeout: json.targetTimeout } : {}),
+    ...(json.targetMatch ? { targetMatch: json.targetMatch } : {}),
     ...(json.onTargetMissing ? { onTargetMissing: json.onTargetMissing } : {}),
     ...(json.onTargetLost ? { onTargetLost: json.onTargetLost } : {}),
     ...(json.enterTimeout !== undefined ? { enterTimeout: json.enterTimeout } : {}),

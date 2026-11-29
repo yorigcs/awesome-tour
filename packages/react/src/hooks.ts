@@ -8,6 +8,8 @@ import {
   type Tour,
   type TourEvents,
   type TourState,
+  toRect,
+  unionRects,
 } from '@awesome-tour/core';
 import * as React from 'react';
 import { type ReactStepDefinition, TourContext, useTourContext, useTourProvider } from './context';
@@ -143,6 +145,8 @@ export function useTourStep<TStep extends ReactStepDefinition = ReactStepDefinit
     targets: state.targets,
     targetMissing: state.targetMissing,
     phase: state.phase,
+    /** The step waits for the user to act (`advanceOn` event, predicate or signal). */
+    awaitingAction: ctx.awaitingAction,
   };
 }
 
@@ -199,9 +203,8 @@ export function useTourAnchor<T extends Element = HTMLElement>(
  * effects that treat targets separately. Pass `false` to skip observing.
  */
 export function useTargetRects(enabled = true): RectLike[] {
-  const { state } = useTourContext('useTargetRects');
+  const { shownTargets: targets } = useTourContext('useTargetRects');
   const [rects, setRects] = React.useState<RectLike[]>([]);
-  const targets = state.targets;
   useIsomorphicLayoutEffect(() => {
     if (!enabled || targets.length === 0) {
       setRects([]);
@@ -225,10 +228,51 @@ export function useTargetRects(enabled = true): RectLike[] {
   return rects;
 }
 
+/** An element's on-screen box, or what it holds when it has none (a portal's wrapper div). */
+function visualRect(el: Element, depth = 0): RectLike | null {
+  const own = el.getBoundingClientRect();
+  if (own.width > 0 && own.height > 0) return toRect(own.left, own.top, own.width, own.height);
+  if (depth > 3) return null;
+  const inner = Array.from(el.children)
+    .map((child) => visualRect(child, depth + 1))
+    .filter((r): r is RectLike => r !== null);
+  return unionRects(inner);
+}
+
+/** Live boxes of some elements (what an interactive step's target opened), one per element. */
+export function useLayerRects(elements: readonly HTMLElement[]): RectLike[] {
+  const [rects, setRects] = React.useState<RectLike[]>([]);
+  useIsomorphicLayoutEffect(() => {
+    if (elements.length === 0) {
+      setRects((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    const current: (RectLike | null)[] = elements.map(() => null);
+    const cleanups = elements.map((el, i) =>
+      observeRect(
+        [
+          {
+            getBoundingClientRect: () => visualRect(el) ?? toRect(0, 0, 0, 0),
+            contextElement: el,
+          },
+        ],
+        (rect) => {
+          current[i] = rect && rect.width > 0 && rect.height > 0 ? rect : null;
+          setRects(current.filter((r): r is RectLike => r !== null));
+        },
+        { animationFrame: true },
+      ),
+    );
+    return () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+  }, [elements]);
+  return rects;
+}
+
 export function useTargetRect(): RectLike | null {
-  const { state } = useTourContext('useTargetRect');
+  const { shownTargets: targets } = useTourContext('useTargetRect');
   const [rect, setRect] = React.useState<RectLike | null>(null);
-  const targets = state.targets;
   useIsomorphicLayoutEffect(() => {
     if (targets.length === 0) {
       setRect(null);

@@ -49,6 +49,35 @@ export function getTargetsRect(targets: readonly TourTargetNode[]): RectLike | n
   return unionRects(targets.map(getRect));
 }
 
+/**
+ * Joins rects that overlap or touch into their bounding boxes, until none overlap. Cutouts drawn
+ * with the even-odd rule refill where two holes cross (a dialog over its full-screen backdrop).
+ */
+export function mergeRects(rects: readonly RectLike[]): RectLike[] {
+  const out = rects.filter((r) => r.width > 0 && r.height > 0).map((r) => ({ ...r }));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < out.length && !merged; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        const a = out[i]!;
+        const b = out[j]!;
+        const apart =
+          a.x + a.width < b.x ||
+          b.x + b.width < a.x ||
+          a.y + a.height < b.y ||
+          b.y + b.height < a.y;
+        if (apart) continue;
+        out[i] = unionRects([a, b])!;
+        out.splice(j, 1);
+        merged = true;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export function rectsEqual(a: RectLike | null, b: RectLike | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -285,23 +314,103 @@ export function getScrollPadding(): { top: number; right: number; bottom: number
   };
 }
 
-function isInViewport(rect: RectLike, margin = 0, offset: ScrollOffset = 0): boolean {
-  const pad = getScrollPadding();
-  const o =
-    typeof offset === 'number'
-      ? { top: offset, right: offset, bottom: offset, left: offset }
-      : { top: 0, right: 0, bottom: 0, left: 0, ...offset };
-  return (
-    rect.top >= pad.top + o.top + margin &&
-    rect.left >= pad.left + o.left + margin &&
-    rect.bottom <= window.innerHeight - pad.bottom - o.bottom - margin &&
-    rect.right <= window.innerWidth - pad.right - o.right - margin
-  );
+type Edges = { top: number; right: number; bottom: number; left: number };
+
+const toEdges = (offset: ScrollOffset = 0): Edges =>
+  typeof offset === 'number'
+    ? { top: offset, right: offset, bottom: offset, left: offset }
+    : { top: 0, right: 0, bottom: 0, left: 0, ...offset };
+
+const CLIPS = /(auto|scroll|hidden|clip)/;
+
+/** The next ancestor up, climbing out of shadow roots through their host. */
+function parentOf(node: Element): Element | null {
+  if (node.parentElement) return node.parentElement;
+  const root = node.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
 }
 
 /**
- * Scrolls the first element target into view if the targets are not fully visible, then resolves
- * once the layout has settled (two consecutive identical frames, capped at `maxWait`).
+ * Where `el` can actually be seen: the window minus its scroll-padding and `offset`, cut by every
+ * ancestor that clips its overflow. An app that scrolls a panel under a fixed header gets the
+ * panel's box, so a target half under the header counts as hidden.
+ */
+export function getVisibleArea(el: Element | null, offset?: ScrollOffset): RectLike {
+  const pad = getScrollPadding();
+  const o = toEdges(offset);
+  let top = pad.top + o.top;
+  let left = pad.left + o.left;
+  let bottom = window.innerHeight - pad.bottom - o.bottom;
+  let right = window.innerWidth - pad.right - o.right;
+  let node = el ? parentOf(el) : null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const style = getComputedStyle(node);
+    if (CLIPS.test(`${style.overflowX} ${style.overflowY}`)) {
+      const box = node.getBoundingClientRect();
+      const t = box.top + node.clientTop;
+      const l = box.left + node.clientLeft;
+      // A box that isn't laid out (jsdom, display: contents) doesn't clip anything.
+      if (node.clientHeight > 0) {
+        top = Math.max(top, t);
+        bottom = Math.min(bottom, t + node.clientHeight);
+      }
+      if (node.clientWidth > 0) {
+        left = Math.max(left, l);
+        right = Math.min(right, l + node.clientWidth);
+      }
+    }
+    // Ancestors of a fixed box don't clip it.
+    if (style.position === 'fixed') break;
+    node = parentOf(node);
+  }
+  return toRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+}
+
+/**
+ * The tallest target that can be fully shown once scrolled: the viewport (minus padding and
+ * `offset`) or the shortest clipping ancestor, wherever they are on the page right now.
+ */
+function availableHeight(el: Element | null, offset?: ScrollOffset): number {
+  const pad = getScrollPadding();
+  const o = toEdges(offset);
+  let height = window.innerHeight - pad.top - pad.bottom - o.top - o.bottom;
+  let node = el ? parentOf(el) : null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const style = getComputedStyle(node);
+    if (CLIPS.test(style.overflowY) && node.clientHeight > 0) {
+      height = Math.min(height, node.clientHeight);
+    }
+    if (style.position === 'fixed') break;
+    node = parentOf(node);
+  }
+  return height;
+}
+
+function fitsIn(rect: RectLike, area: RectLike, margin = 0): boolean {
+  return (
+    rect.y >= area.y + margin &&
+    rect.x >= area.x + margin &&
+    rect.y + rect.height <= area.y + area.height - margin &&
+    rect.x + rect.width <= area.x + area.width - margin
+  );
+}
+
+/** The element that scrolls `el` vertically: its nearest scrollable ancestor, or the page. */
+function scrollerOf(el: Element): Element | Window {
+  let node = parentOf(el);
+  while (node && node !== document.body && node !== document.documentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (/(auto|scroll)/.test(overflowY) && node.scrollHeight > node.clientHeight) return node;
+    node = parentOf(node);
+  }
+  return window;
+}
+
+/**
+ * Scrolls the first element target into view if the targets are not fully visible (see
+ * `getVisibleArea`), then resolves once the layout has settled (two consecutive identical frames,
+ * capped at `maxWait`). A target taller than the visible area is aligned by its top, so its start
+ * (a heading, the first row) shows instead of its middle.
  */
 export async function scrollTargetsIntoView(
   targets: readonly TourTargetNode[],
@@ -311,10 +420,11 @@ export async function scrollTargetsIntoView(
 ): Promise<void> {
   if (!isBrowser) return;
   const rect = getTargetsRect(targets);
-  if (!rect || isInViewport(rect, 8, offset)) return;
-  const el = targets.find(isElement);
+  const el = targets.find(isElement) ?? null;
+  if (!rect || fitsIn(rect, getVisibleArea(el, offset), 8)) return;
+  const tall = rect.height > availableHeight(el, offset) - 16;
   const scrollOptions: ScrollIntoViewOptions = {
-    block: 'center',
+    block: tall ? 'start' : 'center',
     inline: 'nearest',
     behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     ...options,
@@ -331,38 +441,49 @@ export async function scrollTargetsIntoView(
     if (!virtual) return;
     virtual.contextElement?.scrollIntoView?.({ ...scrollOptions, block: 'nearest' });
     virtual.element?.scrollIntoView?.(scrollOptions);
+    await waitForStableRect(targets, maxWait);
+    return;
   }
-  await waitForStableRect(targets, maxWait);
-  if (offset == null) return;
-  // `scrollIntoView` knows scroll-padding but not `offset`: nudge the page if a sticky bar still
-  // covers the target.
+  // Smooth scrolling may start a frame or two late: don't take "not moved yet" for "settled".
+  await waitForStableRect(targets, maxWait, 120);
+  // `scrollIntoView` knows scroll-padding but not `offset` nor a fixed bar over a scrolling
+  // panel: nudge whatever scrolls the target if a bar still covers part of it. A target that is
+  // still entirely out of view is left alone (the scroll hasn't finished, or nothing scrolls it).
   const after = getTargetsRect(targets);
   if (!after) return;
-  const o = typeof offset === 'number' ? { top: offset, bottom: offset } : offset;
-  const pad = getScrollPadding();
-  const coveredTop = pad.top + (o.top ?? 0) + 8 - after.top;
-  const coveredBottom = after.bottom - (window.innerHeight - pad.bottom - (o.bottom ?? 0) - 8);
-  const delta = coveredTop > 0 ? -coveredTop : Math.max(coveredBottom, 0);
-  if (delta !== 0 && typeof window.scrollBy === 'function') {
-    window.scrollBy({ top: delta, behavior: 'auto' });
-    await waitForStableRect(targets, maxWait);
-  }
+  const visible = getVisibleArea(el, offset);
+  const overlaps = after.y < visible.y + visible.height && after.y + after.height > visible.y;
+  if (!overlaps) return;
+  const coveredTop = visible.y + 8 - after.y;
+  const coveredBottom = after.y + after.height - (visible.y + visible.height - 8);
+  const delta = coveredTop > 0 ? -coveredTop : tall ? 0 : Math.max(coveredBottom, 0);
+  if (delta === 0) return;
+  const scroller = scrollerOf(el);
+  if (typeof scroller.scrollBy !== 'function') return;
+  scroller.scrollBy({ top: delta, behavior: 'auto' });
+  await waitForStableRect(targets, maxWait);
 }
 
 export function waitForStableRect(
   targets: readonly TourTargetNode[],
   maxWait = 800,
+  /** Don't resolve before this many ms, unless the rect has already moved and settled. */
+  minWait = 0,
 ): Promise<void> {
   if (!isBrowser || typeof requestAnimationFrame === 'undefined') return Promise.resolve();
   return new Promise((resolve) => {
     const start = performance.now();
-    let last = getTargetsRect(targets);
+    const first = getTargetsRect(targets);
+    let last = first;
+    let moved = false;
     let stableFrames = 0;
     const tick = () => {
       const next = getTargetsRect(targets);
       stableFrames = rectsEqual(last, next) ? stableFrames + 1 : 0;
       last = next;
-      if (stableFrames >= 2 || performance.now() - start > maxWait) resolve();
+      const elapsed = performance.now() - start;
+      if (!rectsEqual(first, next)) moved = true;
+      if ((stableFrames >= 2 && (moved || elapsed >= minWait)) || elapsed > maxWait) resolve();
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

@@ -55,6 +55,9 @@
           "type": "number",
           "minimum": 0
         },
+        "optional": {
+          "type": "boolean"
+        },
         "when": {
           "$ref": "#/$defs/action"
         },
@@ -130,6 +133,9 @@
         },
         "onTargetMissing": {
           "$ref": "#/$defs/missing"
+        },
+        "targetMatch": {
+          "enum": ["all", "first"]
         },
         "targetTimeout": {
           "type": "number",
@@ -313,6 +319,9 @@
     },
     "onTargetMissing": {
       "$ref": "#/$defs/missing"
+    },
+    "targetMatch": {
+      "enum": ["all", "first"]
     },
     "data": {
       "type": "object"

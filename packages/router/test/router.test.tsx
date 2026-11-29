@@ -13,7 +13,7 @@ import * as React from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useReactRouterAdapter } from '../src/react-router';
-import { useTanStackRouterAdapter } from '../src/tanstack-router';
+import { createTanStackRouterAdapter, useTanStackRouterAdapter } from '../src/tanstack-router';
 
 afterEach(cleanup);
 
@@ -128,6 +128,54 @@ describe('TanStack Router adapter', () => {
     await userEvent.click(screen.getByText('Next'));
     await screen.findByRole('dialog', { name: 'Settings' });
     expect(router.state.location.pathname).toBe('/settings');
+  });
+
+  it('builds the adapter from the router instance, for tours created outside React', async () => {
+    const root = createRootRoute({ component: () => <Outlet /> });
+    const routeTree = root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: '/',
+        component: () => <div id="home">home</div>,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: '/settings',
+        component: () => <div id="settings">settings</div>,
+      }),
+    ]);
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    });
+    const adapter = createTanStackRouterAdapter(router);
+    const tour = createTour({
+      id: `instance-${Math.random()}`,
+      router: adapter,
+      steps: [
+        { id: 'home', target: '#home', title: 'Home' },
+        { id: 'settings', route: '/settings', target: '#settings', title: 'Settings' },
+      ],
+    });
+    render(
+      <>
+        <RouterProvider router={router} />
+        <Tour.Root tour={tour}>
+          <TourUI />
+        </Tour.Root>
+      </>,
+    );
+    await screen.findByText('home');
+    expect(adapter.getPath()).toBe('/');
+    const changed = vi.fn();
+    const off = adapter.subscribe!(changed);
+
+    await act(() => tour.start());
+    await userEvent.click(await screen.findByText('Next'));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    expect(router.state.location.pathname).toBe('/settings');
+    expect(changed).toHaveBeenCalled();
+    off();
   });
 });
 

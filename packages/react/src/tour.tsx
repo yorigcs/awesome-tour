@@ -6,6 +6,7 @@ import {
   isElement,
   isFromKeptElement,
   lockScroll,
+  mergeRects,
   prefersReducedMotion,
   type RectLike,
   type StartOptions,
@@ -27,7 +28,13 @@ import {
   useTourContext,
   useTourProvider,
 } from './context';
-import { useTargetRect, useTargetRects, useTourAnchor, useTourSelector } from './hooks';
+import {
+  useLayerRects,
+  useTargetRect,
+  useTargetRects,
+  useTourAnchor,
+  useTourSelector,
+} from './hooks';
 import {
   LocaleScope,
   MessagesScope,
@@ -87,6 +94,11 @@ export interface TourRootProps<TData = any> {
   /** Let users interact with highlighted targets on every step. */
   targetInteraction?: boolean;
   /**
+   * On an interactive modal step, follow what the target opens (a dialog, menu or listbox): the
+   * cutout, spotlight and content move to it, and back to the target when it closes. Default: true.
+   */
+  followLayers?: boolean;
+  /**
    * Reading direction for placement and arrow keys. Default: the document's (`<html dir>`, or the
    * computed `direction`), read each time the tour opens.
    */
@@ -129,6 +141,84 @@ function hasEventAdvance(step: ReactStepDefinition | undefined) {
   return rules.some((r) => !!r.event && !r.target);
 }
 
+/** The step moves on when the user does something (not on a timer). */
+function waitsForAction(step: ReactStepDefinition | undefined) {
+  if (!step?.advanceOn) return false;
+  const rules = Array.isArray(step.advanceOn) ? step.advanceOn : [step.advanceOn];
+  return rules.some((r) => !r.optional && !!(r.event || r.when || r.signal));
+}
+
+const NOT_A_LAYER = ['SCRIPT', 'STYLE', 'TEMPLATE', 'LINK', 'META', 'NOSCRIPT'];
+const TOUR_NODES =
+  '[data-tour-top-layer], [data-tour-content-wrapper], [data-tour-overlay], [data-tour-spotlight]';
+
+/**
+ * Top-level elements that appear on the page while an interactive modal step is shown: what the
+ * target opened (portalled dialogs, menus, popovers). Tour UI and what was there before don't count.
+ */
+function useSpawnedLayers(active: boolean, stepKey: unknown): HTMLElement[] {
+  const [spawned, setSpawned] = React.useState<HTMLElement[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new step starts a new baseline
+  React.useEffect(() => {
+    if (!active || typeof MutationObserver === 'undefined' || !globalThis.document?.body) {
+      setSpawned((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    const { body } = document;
+    const before = new Set(Array.from(body.children));
+    const sync = () => {
+      const next = Array.from(body.children).filter(
+        (el): el is HTMLElement =>
+          el instanceof HTMLElement &&
+          !before.has(el) &&
+          !NOT_A_LAYER.includes(el.tagName) &&
+          !el.matches(TOUR_NODES) &&
+          !el.querySelector(TOUR_NODES),
+      );
+      setSpawned((prev) =>
+        prev.length === next.length && prev.every((el, i) => el === next[i]) ? prev : next,
+      );
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(body, { childList: true });
+    return () => {
+      observer.disconnect();
+      setSpawned((prev) => (prev.length ? [] : prev));
+    };
+  }, [active, stepKey]);
+  return spawned;
+}
+
+const SURFACES =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
+
+/**
+ * The part of each opened layer the user works in: the dialog, not its full-screen backdrop; the
+ * menu, not its portal wrapper. Portals often mount their content a frame later, so it looks again
+ * for a few frames.
+ */
+function useLayerSurfaces(layers: readonly HTMLElement[]): HTMLElement[] {
+  const [surfaces, setSurfaces] = React.useState<HTMLElement[]>([]);
+  React.useEffect(() => {
+    let frame = 0;
+    let tries = 0;
+    const find = () => {
+      const next = layers
+        .map((layer) =>
+          layer.matches(SURFACES) ? layer : layer.querySelector<HTMLElement>(SURFACES),
+        )
+        .filter((el): el is HTMLElement => el !== null);
+      setSurfaces((prev) =>
+        prev.length === next.length && prev.every((el, i) => el === next[i]) ? prev : next,
+      );
+      if (next.length < layers.length && tries++ < 20) frame = requestAnimationFrame(find);
+    };
+    find();
+    return () => cancelAnimationFrame(frame);
+  }, [layers]);
+  return surfaces;
+}
+
 const destroyTimers = new WeakMap<object, ReturnType<typeof setTimeout>>();
 
 function TourRoot<TData = any>(props: TourRootProps<TData>) {
@@ -147,6 +237,7 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
     onStepChange,
     modal: modalProp,
     targetInteraction,
+    followLayers = true,
     dir: dirProp,
     keyboardNavigation = true,
     lockScroll: lockScrollProp = false,
@@ -247,6 +338,16 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
   const step = tour.getStep(state.stepId as string) as ReactStepDefinition | undefined;
   const modal = step?.modal ?? modalProp ?? tour.modal;
   const interactive = step?.interactive ?? targetInteraction ?? hasEventAdvance(step);
+  const awaitingAction = waitsForAction(step);
+  const spawned = useSpawnedLayers(open && modal && interactive, state.stepId);
+  const surfaces = useLayerSurfaces(spawned);
+  // The first thing the target opened leads; what opens from it (a select in the dialog) only
+  // gets a cutout, so the content doesn't jump around.
+  const followed = followLayers ? (surfaces[0] ?? null) : null;
+  const shownTargets = React.useMemo<readonly TourTargetNode[]>(
+    () => (followed ? [followed] : state.targets),
+    [followed, state.targets],
+  );
 
   /* Controlled open / step --------------------------------------------------------------------*/
   const startTour = React.useCallback(
@@ -379,6 +480,10 @@ function TourRoot<TData = any>(props: TourRootProps<TData>) {
     registerLayer,
     layers,
     layersVersion,
+    spawned,
+    surfaces,
+    shownTargets,
+    awaitingAction,
   };
 
   return (
@@ -587,7 +692,7 @@ export function findModalHost(targets: readonly TourTargetNode[]): Element | nul
 export function Portal({ container, strategy = 'auto', children }: PortalProps) {
   const mounted = useIsMounted();
   const tourCtx = React.useContext(TourContext);
-  const targets = tourCtx?.state.targets;
+  const targets = tourCtx?.shownTargets;
   const host = React.useMemo(
     () => (strategy === 'auto' && !container && targets ? findModalHost(targets) : null),
     [strategy, container, targets],
@@ -729,15 +834,21 @@ const TourOverlayImpl = React.forwardRef<HTMLDivElement, Omit<TourOverlayProps, 
     const ctx = useTourContext('<Tour.Overlay>');
     const rect = useTargetRect();
     const rects = useTargetRects(cutoutMode === 'each');
+    // Following an opened dialog: cut out its surfaces (the backdrop stays dimmed). Otherwise every
+    // opened layer is cut out whole.
+    const spawnedRects = useLayerRects(ctx.surfaces.length ? ctx.surfaces : ctx.spawned);
     const layerRef = useTourLayer();
     const composedRef = useComposedRefs(ref, layerRef as React.Ref<HTMLDivElement>);
     const cutout = rect ? inflateRect(rect, padding) : null;
-    const holes =
+    const targetHoles =
       cutoutMode === 'each' && rects.length > 0
         ? rects.map((r) => inflateRect(r, padding))
         : cutout
           ? [cutout]
           : [];
+    // What the target opened stays visible and usable through its own cutout. Crossing holes are
+    // joined: the even-odd fill would dim (and block) where they overlap.
+    const holes = spawnedRects.length ? mergeRects([...targetHoles, ...spawnedRects]) : targetHoles;
     const handleClick = composeEventHandlers(onClick, () => {
       if (ctx.closeOnOverlayClick) ctx.tour.close();
     });
@@ -752,6 +863,7 @@ const TourOverlayImpl = React.forwardRef<HTMLDivElement, Omit<TourOverlayProps, 
           position: 'fixed',
           inset: 0,
           pointerEvents: 'none',
+          zIndex: 'var(--tour-z-index, 2147483000)' as unknown as number,
           ...(cutout
             ? ({
                 '--tour-spotlight-x': `${cutout.x}px`,
@@ -776,7 +888,7 @@ const TourOverlayImpl = React.forwardRef<HTMLDivElement, Omit<TourOverlayProps, 
             onClick={handleClick as unknown as React.MouseEventHandler<SVGPathElement>}
           />
           {!ctx.interactive &&
-            holes.map((hole, i) => (
+            targetHoles.map((hole, i) => (
               <rect
                 // biome-ignore lint/suspicious/noArrayIndexKey: holes have no identity; two may share a corner
                 key={i}
@@ -809,9 +921,9 @@ const TourSpotlight = React.forwardRef<HTMLDivElement, TourSpotlightProps>(funct
   { forceMount, ...props },
   ref,
 ) {
-  const { open, state } = useTourContext('<Tour.Spotlight>');
+  const { open, shownTargets } = useTourContext('<Tour.Spotlight>');
   return (
-    <Presence present={forceMount || (open && state.targets.length > 0)}>
+    <Presence present={forceMount || (open && shownTargets.length > 0)}>
       <TourSpotlightImpl {...props} ref={ref} />
     </Presence>
   );
@@ -832,6 +944,7 @@ const TourSpotlightImpl = React.forwardRef<HTMLDivElement, Omit<TourSpotlightPro
         style={{
           position: 'fixed',
           pointerEvents: 'none',
+          zIndex: 'var(--tour-z-index, 2147483000)' as unknown as number,
           top: r?.y ?? 0,
           left: r?.x ?? 0,
           width: r?.width ?? 0,
@@ -872,7 +985,10 @@ export interface TourContentProps
   extends PrimitiveProps<'div'>,
     Omit<PositionerOptions, 'dir' | 'animationFrame'> {
   forceMount?: boolean;
-  /** Move focus into the content when a step is shown. Default: true. */
+  /**
+   * Move focus into the content when a step is shown. Default: true, except on interactive steps
+   * (focus stays with the user, so what the target opens doesn't close).
+   */
   autoFocus?: boolean;
   /** Called on Escape. `event.preventDefault()` keeps the tour open. */
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
@@ -926,19 +1042,39 @@ export function keyAction(
  * Wraps the next step commit in `document.startViewTransition`. The old frame is held only until
  * the new step is ready (or 300ms, so a slow target never freezes the page).
  */
+type StepTransition = {
+  ready?: Promise<unknown>;
+  finished?: Promise<unknown>;
+  updateCallbackDone?: Promise<unknown>;
+  skipTransition?: () => void;
+};
+
+let runningTransition: StepTransition | null = null;
+
 function startStepTransition(tour: TourInstance<any, any>) {
   const doc = globalThis.document as
-    | (Document & { startViewTransition?: (cb: () => Promise<void>) => unknown })
+    | (Document & { startViewTransition?: (cb: () => Promise<void>) => StepTransition })
     | undefined;
-  if (!doc?.startViewTransition || prefersReducedMotion()) return;
-  doc.startViewTransition(
+  if (!doc?.startViewTransition || prefersReducedMotion() || doc.hidden) return;
+  // A quick "next, next" starts a transition while one runs: end the old one instead of letting
+  // the browser abort it.
+  runningTransition?.skipTransition?.();
+  const transition = doc.startViewTransition(
     () =>
       new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
         const done = () => {
           clearTimeout(timer);
           off();
-          // Let React commit the new step before the "after" snapshot is taken.
-          requestAnimationFrame(() => resolve());
+          // Let React commit the new step before the "after" snapshot is taken. A frame never
+          // comes in a background tab: don't wait for it longer than a moment.
+          requestAnimationFrame(finish);
+          setTimeout(finish, 50);
         };
         const timer = setTimeout(done, 300);
         const off = tour.subscribe(() => {
@@ -947,6 +1083,14 @@ function startStepTransition(tour: TourInstance<any, any>) {
         });
       }),
   );
+  runningTransition = transition;
+  // Skipped or aborted transitions reject these; that is expected, not an error to report.
+  const ignore = () => {};
+  transition.ready?.catch(ignore);
+  transition.updateCallbackDone?.catch(ignore);
+  transition.finished?.catch(ignore).finally(() => {
+    if (runningTransition === transition) runningTransition = null;
+  });
 }
 
 const TourContent = React.forwardRef<HTMLDivElement, TourContentProps>(function TourContent(
@@ -973,7 +1117,7 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
       arrowPadding,
       sticky,
       hideWhenDetached,
-      autoFocus = true,
+      autoFocus: autoFocusProp,
       onEscapeKeyDown,
       layout = 'popover',
       sheetBreakpoint = 640,
@@ -983,7 +1127,7 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
     } = props;
     const ctx = useTourContext('<Tour.Content>');
     const { tour, state, step, open, modal, dir } = ctx;
-    const targets = state.targets;
+    const targets = ctx.shownTargets;
     const centered = targets.length === 0;
 
     const reference = React.useMemo(() => createVirtualTarget(targets), [targets]);
@@ -1011,6 +1155,9 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
     const [titleId, setTitleId] = React.useState<string>();
     const [descriptionId, setDescriptionId] = React.useState<string>();
 
+    // An interactive step leaves focus where the user is: a menu or popover the target opened
+    // closes when it loses focus.
+    const autoFocus = autoFocusProp ?? !ctx.interactive;
     // Focus the dialog on each step so screen readers announce it.
     useIsomorphicLayoutEffect(() => {
       if (!autoFocus || !open || !content) return;
@@ -1025,6 +1172,8 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
       const onKey = (event: KeyboardEvent) => {
         if (event.defaultPrevented || isFromKeptElement(event) || !isKeyboardOwner()) return;
         if (event.key === 'Escape') {
+          // A dialog or menu the target opened owns Escape: it closes that layer, not the tour.
+          if (ctx.spawned.length > 0) return;
           handleEscape(event);
           if (!event.defaultPrevented && ctx.closeOnEscape) {
             event.preventDefault();
@@ -1048,16 +1197,25 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
       };
       document.addEventListener('keydown', onKey);
       return () => document.removeEventListener('keydown', onKey);
-    }, [open, tour, dir, ctx.closeOnEscape, ctx.keyMap, handleEscape, isKeyboardOwner]);
+    }, [
+      open,
+      tour,
+      dir,
+      ctx.closeOnEscape,
+      ctx.keyMap,
+      ctx.spawned,
+      handleEscape,
+      isKeyboardOwner,
+    ]);
 
     // Modal: make everything else inert (targets and registered layers stay interactive).
-    const { layers, layersVersion } = ctx;
+    const { layers, layersVersion, spawned } = ctx;
     // biome-ignore lint/correctness/useExhaustiveDependencies: `layers` is a mutable set; `layersVersion` tracks it
     React.useEffect(() => {
       if (!modal || !open || !wrapper) return;
-      const keep: Element[] = [wrapper, ...layers, ...targets.filter(isElement)];
+      const keep: Element[] = [wrapper, ...layers, ...spawned, ...targets.filter(isElement)];
       return inertOthers(keep);
-    }, [modal, open, wrapper, targets, layers, layersVersion]);
+    }, [modal, open, wrapper, targets, layers, layersVersion, spawned]);
 
     // Link the target to the content for assistive tech; mark it for styling.
     React.useEffect(() => {
@@ -1085,7 +1243,8 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
     const handleKeyDown = composeEventHandlers(
       onKeyDown,
       (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'Tab' || !modal || !content) return;
+        // An interactive step lets Tab leave the card: the user has to reach the target.
+        if (event.key !== 'Tab' || !modal || ctx.interactive || !content) return;
         const tabbables = getTabbables(content);
         if (tabbables.length === 0) {
           event.preventDefault();
@@ -1160,6 +1319,10 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
         dir={dir}
         style={{
           ...wrapperStyle,
+          // Above the overlay, and clickable even when a modal dialog set `pointer-events: none`
+          // on <body> (Radix, vaul).
+          zIndex: 'calc(var(--tour-z-index, 2147483000) + 1)' as unknown as number,
+          pointerEvents: 'auto',
           ...cssVars,
           ...(ctx.viewTransition
             ? ({ viewTransitionName: 'tour-content' } as React.CSSProperties)
@@ -1178,6 +1341,7 @@ const TourContentImpl = React.forwardRef<HTMLDivElement, Omit<TourContentProps, 
             data-side={placedSide}
             data-align={centered ? 'center' : positioner.placedAlign}
             data-placement={sheet ? 'sheet' : centered ? 'center' : 'anchored'}
+            data-awaiting-action={ctx.awaitingAction ? '' : undefined}
             data-layout={sheet ? 'sheet' : 'popover'}
             data-preview={tour.preview ? '' : undefined}
             data-step={state.stepId ?? undefined}
@@ -1343,7 +1507,7 @@ const TourNext = React.forwardRef<HTMLButtonElement, PrimitiveProps<'button'>>(f
   { onClick, disabled, ...props },
   ref,
 ) {
-  const { tour, state } = useTourContext('<Tour.Next>');
+  const { tour, state, awaitingAction } = useTourContext('<Tour.Next>');
   const isLast = state.progress.current >= state.progress.total;
   // A step's `canNext` predicate gates moving forward.
   const blocked = disabled ?? !state.canNext;
@@ -1352,6 +1516,7 @@ const TourNext = React.forwardRef<HTMLButtonElement, PrimitiveProps<'button'>>(f
       type="button"
       data-tour-next=""
       data-last={isLast ? '' : undefined}
+      data-awaiting-action={awaitingAction ? '' : undefined}
       disabled={blocked}
       data-disabled={blocked ? '' : undefined}
       {...props}

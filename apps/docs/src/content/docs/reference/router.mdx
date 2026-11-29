@@ -100,6 +100,22 @@ pnpm add @awesome-tour/router
 | `@awesome-tour/router/next`             | `useNextRouterAdapter`         | `match`, `timeout`, `scroll`          | `next` ≥ 13.4 App Router, in a client component. |
 | `@awesome-tour/router/tanstack-router`  | `useTanStackRouterAdapter`     | `match`, `timeout`                    | `@tanstack/react-router` ≥ 1, inside the router. |
 
+Tours created outside React (a module that calls `createTour`, a store) take the router instance
+instead of a hook: `createTanStackRouterAdapter(router)` from `@awesome-tour/router/tanstack-router`
+and `createReactRouterAdapter(router)` (a data router from `createBrowserRouter`) from
+`@awesome-tour/router/react-router`.
+
+```ts
+import { createTanStackRouterAdapter } from '@awesome-tour/router/tanstack-router';
+import { router } from './router';
+
+export const onboarding = createTour({
+  id: 'onboarding',
+  router: createTanStackRouterAdapter(router),
+  steps: [/* … */],
+});
+```
+
 `scroll` (Next.js) is forwarded to `router.push(path, { scroll })`; when omitted, Next's default applies.
 
 <Tabs>

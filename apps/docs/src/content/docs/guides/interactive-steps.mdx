@@ -55,6 +55,7 @@ function SaveButton() {
 | `when`      | `(ctx) => boolean`        | Advance when it becomes true.                                     |
 | `signal`    | `string`                  | Advance when the app calls `tour.signal(name)`.                   |
 | `to`        | step id                   | Go to this step instead of the regular next one.                  |
+| `optional`  | `boolean`                 | A shortcut, not a requirement: advances on it, but `Tour.Next` isn't marked as waiting. |
 
 Pass an array to accept several triggers — e.g. a click on either of two buttons, each with its own
 `to`:
@@ -76,5 +77,23 @@ Modal tours block the page. A step's target is clickable when the step is `inter
 (implied when `advanceOn.event` is set). To make every target clickable, set
 `targetInteraction` on `Tour.Root`.
 
+An interactive modal step stays directional: the page around the target is dimmed and inert, and
+only the cutout takes clicks. What the target opens is part of the action, so a menu, popover or
+dialog it portals to `<body>` stays usable (not inert, and cut out of the overlay) until it closes.
+The tour follows it: the cutout and the content move to the dialog, menu or listbox (not its
+backdrop), and back to the target when it closes. `followLayers={false}` on `Tour.Root` keeps them
+on the target.
+Focus stays with the user (the card doesn't grab it, so that menu doesn't close on blur), and Tab
+can leave the card to reach the target.
+
 You can still render `Tour.Next` on an interactive step to let users move on without doing the
-action — or leave it out to require it.
+action — or leave it out to require it. While a step waits for the user (an `advanceOn` event,
+predicate or signal), `Tour.Next` carries `data-awaiting-action`, so one card can hide it only there:
+
+```css
+[data-tour-next][data-awaiting-action] { display: none; }
+```
+
+The content itself carries `data-awaiting-action` too, and `useTourStep().awaitingAction` gives
+the same answer to components, so a card can say whose turn it is ("Your turn: …"). While a layer
+the target opened is on screen, Escape belongs to it: it closes that layer, not the tour.
