@@ -28,7 +28,7 @@
     "@arethetypeswrong/cli": "^0.18.5",
     "@axe-core/playwright": "^4.14.0",
     "@biomejs/biome": "^2.6.8",
-    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.0.3",
     "@playwright/test": "^1.65.1",
     "@size-limit/preset-small-lib": "^14.3.0",
