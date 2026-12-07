@@ -85,8 +85,8 @@
     "@awesome-tour/core": "workspace:^",
     "@awesome-tour/react": "workspace:^",
     "@tanstack/react-router": "^1.170.46",
-    "next": "^16.4.6",
-    "react-router": "^8.5.2"
+    "next": "^16.5.0",
+    "react-router": "^8.5.3"
   },
   "publishConfig": {
     "access": "public"
