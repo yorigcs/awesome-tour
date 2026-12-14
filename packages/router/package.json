@@ -84,9 +84,9 @@
   "devDependencies": {
     "@awesome-tour/core": "workspace:^",
     "@awesome-tour/react": "workspace:^",
-    "@tanstack/react-router": "^1.170.46",
-    "next": "^16.4.6",
-    "react-router": "^8.5.2"
+    "@tanstack/react-router": "^1.171.0",
+    "next": "^16.5.1",
+    "react-router": "^8.5.4"
   },
   "publishConfig": {
     "access": "public"
