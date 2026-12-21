@@ -60,7 +60,7 @@
   },
   "dependencies": {
     "@awesome-tour/core": "workspace:^",
-    "@floating-ui/react-dom": "^2.1.9"
+    "@floating-ui/react-dom": "^2.1.10"
   },
   "peerDependencies": {
     "react": ">=18",
