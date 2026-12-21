@@ -59,7 +59,7 @@
   "devDependencies": {
     "@awesome-tour/core": "workspace:^",
     "@awesome-tour/react": "workspace:^",
-    "motion": "^14.14.0"
+    "motion": "^15.0.3"
   },
   "publishConfig": {
     "access": "public"
